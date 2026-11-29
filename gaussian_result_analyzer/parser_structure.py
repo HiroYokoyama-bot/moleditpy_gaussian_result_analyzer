@@ -79,8 +79,13 @@ class _StructureParsingMixin:
     """Parsing of geometry, job status, forces and optimization trajectories."""
 
     def _read_geometry(self, header_idx):
-        """(atoms, coords) of the orientation table whose title is at header_idx."""
-        atoms, coords = [], []
+        """(atoms, coords, lattice) of the orientation table at header_idx.
+
+        A periodic job's table carries one extra row per translation
+        vector, marked by atomic number -2; those rows form the lattice
+        instead of atoms.
+        """
+        atoms, coords, lattice = [], [], []
         for line in self.lines[header_idx + 5 :]:
             parts = line.split()
             if len(parts) != 6:
@@ -92,9 +97,12 @@ class _StructureParsingMixin:
                 break
             if not all(math.isfinite(v) for v in xyz):
                 break
+            if atomic_number == -2:
+                lattice.append(list(xyz))
+                continue
             atoms.append(symbol_for(atomic_number))
             coords.append(list(xyz))
-        return atoms, coords
+        return atoms, coords, lattice
 
     def parse_basic(self):
         """Version, charge/multiplicity, final energy and geometry, job status."""
@@ -141,9 +149,11 @@ class _StructureParsingMixin:
         # orientation; it is only absent under NoSymm, where input is used.
         header = last_standard if last_standard is not None else last_any
         if header is not None:
-            atoms, coords = self._read_geometry(header)
+            atoms, coords, lattice = self._read_geometry(header)
             if atoms:
                 self.data["atoms"], self.data["coords"] = atoms, coords
+                if len(lattice) == 3:
+                    self.data["lattice"] = lattice
 
         self.data["termination_status"] = "Running"
         for line in reversed(self.lines[-400:]):
@@ -256,7 +266,7 @@ class _StructureParsingMixin:
             return frames
         for i, line in enumerate(self.lines):
             if _GEOMETRY_HEADER.match(line):
-                _atoms, coords = self._read_geometry(i)
+                _atoms, coords, _lattice = self._read_geometry(i)
                 if len(coords) == len(reference):
                     frames[i] = self._best_fit(coords, reference)
         return frames
@@ -316,7 +326,7 @@ class _StructureParsingMixin:
 
     def _input_geometry(self, header_idx):
         """(atoms, coords) of a table, in the input orientation where known."""
-        atoms, coords = self._read_geometry(header_idx)
+        atoms, coords, _lattice = self._read_geometry(header_idx)
         frames = getattr(self, "_input_frames", {})
         return atoms, frames.get(header_idx, coords)
 

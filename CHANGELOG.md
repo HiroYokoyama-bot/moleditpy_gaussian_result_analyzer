@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.0 — 2026-11-30
+
+- Periodic (PBC) jobs: the translation vectors in the orientation tables (atomic number -2) are read as the unit cell instead of being loaded as three dummy atoms, and a formatted checkpoint's "Translation vectors" are read the same way. The new File-menu option "Attach Unit Cell (PBC)" stores the cell on the loaded molecule as the `moleditpy_cell` property, so the Large System Viewer draws the cell and the MD input generators can use it.
+
 ## 1.3.2 — 2026-11-23
 
 - README: new screenshots taken beside the MoleditPy window, with animations of an orbital, a normal mode and a relaxed scan.

@@ -40,6 +40,7 @@ class GaussianParser(
             "scf_energy": None,
             "atoms": [],
             "coords": [],
+            "lattice": [],  # 3x3 translation vectors of a periodic job
             "charge": 0,
             "mult": 1,
             "frequencies": [],  # List of dicts: {freq, ir, raman, vector}
@@ -140,6 +141,7 @@ class GaussianParser(
         data = self.data
         data["atoms"] = atoms
         data["coords"] = coords
+        data["lattice"] = fchk.translation_vectors(sections) or []
         data["charge"] = sections.get("Charge", 0)
         data["mult"] = sections.get("Multiplicity", 1)
         data["scf_energy"] = sections.get("SCF Energy", sections.get("Total Energy"))

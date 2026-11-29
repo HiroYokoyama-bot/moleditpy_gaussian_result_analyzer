@@ -62,6 +62,9 @@ All taken with MoleditPy 5.3.2 from the jobs in `tests/sample_outputs`.
 - **NMR**: shieldings and J couplings, with simulated spectra.
 - **NBO**: natural orbitals and second-order E(2) interactions.
 - **Post-HF energies**: MP2, CCSD and CCSD(T) corrections; D3 dispersion.
+- **Periodic jobs**: translation vectors are read as the unit cell; the File menu's
+  "Attach Unit Cell (PBC)" option stores it on the loaded molecule as the
+  `moleditpy_cell` property, for the Large System Viewer and the MD input generators.
 
 Opening a file through **File > Open** or by dropping it on the window works for
 both `.log` and `.out`. Both extensions are shared with other programs, so the

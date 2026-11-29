@@ -32,6 +32,7 @@ _WANTED = {
     "Number of beta electrons",
     "Atomic numbers",
     "Current cartesian coordinates",
+    "Translation vectors",
     "Shell types",
     "Number of primitives per shell",
     "Shell to atom map",
@@ -150,6 +151,14 @@ def structure(sections):
     return atoms, _triples(
         sections["Current cartesian coordinates"], BOHR_TO_ANGSTROM
     )
+
+
+def translation_vectors(sections):
+    """The 3x3 lattice in Angstrom of a periodic job, or None."""
+    values = sections.get("Translation vectors")
+    if not values or len(values) != 9:
+        return None
+    return _triples(values, BOHR_TO_ANGSTROM)
 
 
 def basis_shells(sections, coords):

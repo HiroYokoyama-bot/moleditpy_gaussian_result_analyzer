@@ -1,6 +1,7 @@
 """Main dialog: file loading, the 3D structure view, atom picking and analysis launchers."""
 
 import json
+import math
 import os
 from datetime import datetime
 from PySide6.QtWidgets import (
@@ -39,10 +40,23 @@ def cell_property_json(lattice):
 
     The MD System Builder writes this molecule property and the MD input
     generators read it. The record is produced here rather than imported
-    so the plugins stay independent of each other.
+    so the plugins stay independent of each other. None when the lattice
+    cannot form a cell (non-finite or degenerate), matching what the
+    readers would reject.
     """
+    rows = [[float(v) for v in row] for row in lattice]
+    if any(not math.isfinite(v) for row in rows for v in row):
+        return None
+    (ax, ay, az), (bx, by, bz), (cx, cy, cz) = rows
+    volume = (
+        ax * (by * cz - bz * cy)
+        - ay * (bx * cz - bz * cx)
+        + az * (bx * cy - by * cx)
+    )
+    if abs(volume) < 1e-6:
+        return None
     record = {
-        "lattice": [[round(float(v), 8) for v in row] for row in lattice],
+        "lattice": [[round(v, 8) for v in row] for row in rows],
         "origin": [0.0, 0.0, 0.0],
         "pbc": [True, True, True],
     }
@@ -1193,7 +1207,9 @@ class GaussianResultAnalyzerDialog(QDialog):
 
             lattice = self.parser.data.get("lattice") or []
             if getattr(self, "attach_cell", False) and len(lattice) == 3:
-                final_mol.SetProp("moleditpy_cell", cell_property_json(lattice))
+                record = cell_property_json(lattice)
+                if record is not None:
+                    final_mol.SetProp("moleditpy_cell", record)
 
             # Set as current molecule for export functionality
             if hasattr(self.mw, "current_mol"):

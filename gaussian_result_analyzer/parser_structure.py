@@ -194,6 +194,8 @@ class _StructureParsingMixin:
             parts = line.split()
             if not parts:
                 break
+            if parts[0].upper() == "TV":
+                continue  # a translation vector, not an atom
             if len(parts) == 5 and parts[1] in ("0", "-1"):
                 parts.pop(1)  # the freeze flag
             try:

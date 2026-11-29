@@ -52,12 +52,94 @@ def _parser():
     return _parser_mod.GaussianParser()
 
 
+_TABLE_HEAD = """\
+ Standard orientation:
+ ---------------------------------------------------------------------
+ Center     Atomic      Atomic             Coordinates (Angstroms)
+ Number     Number       Type             X           Y           Z
+ ---------------------------------------------------------------------
+"""
+
+_ATOM_ROWS = """\
+      1          6           0        0.000000    0.000000    0.000000
+      2          1           0        0.000000    0.000000    1.090000
+"""
+
+_TV_ROWS = """\
+      3         -2           0        5.000000    0.000000    0.000000
+      4         -2           0        0.000000    5.000000    0.000000
+      5         -2           0        0.000000    0.000000    5.000000
+"""
+
+_TABLE_TAIL = """\
+ ---------------------------------------------------------------------
+"""
+
+_JOB_PBC = (
+    " Charge =  0 Multiplicity = 1\n"
+    + _TABLE_HEAD
+    + _ATOM_ROWS
+    + _TV_ROWS
+    + _TABLE_TAIL
+    + " Normal termination of Gaussian 16 at Mon Nov 30 01:00:00 2026.\n"
+)
+
+_JOB_PLAIN = (
+    " Charge =  0 Multiplicity = 1\n"
+    + _TABLE_HEAD
+    + _ATOM_ROWS
+    + _TABLE_TAIL
+    + " Normal termination of Gaussian 16 at Mon Nov 30 01:00:00 2026.\n"
+)
+
+_ECHO_OUTPUT = (
+    " Symbolic Z-matrix:\n"
+    " Charge =  0 Multiplicity = 1\n"
+    " C 0.000000 0.000000 0.000000\n"
+    " H 0.000000 0.000000 1.090000\n"
+    " TV 5.000000 0.000000 0.000000\n"
+    " TV 0.000000 5.000000 0.000000\n"
+    " TV 0.000000 0.000000 5.000000\n"
+    "\n"
+    + _JOB_PBC
+)
+
+
 class TestPbcOutputParsing(unittest.TestCase):
     def test_translation_vectors_become_the_lattice_not_atoms(self):
         parser = _parser()
         parser.load_from_memory(_PBC_OUTPUT, "pbc.out")
         self.assertEqual(parser.data["atoms"], ["C", "H"])
         self.assertEqual(len(parser.data["coords"]), 2)
+        self.assertEqual(
+            parser.data["lattice"],
+            [[5.0, 0.0, 0.0], [0.0, 5.0, 0.0], [0.0, 0.0, 5.0]],
+        )
+
+    def test_two_translation_vectors_give_no_lattice(self):
+        output = _PBC_OUTPUT.replace(
+            "      5         -2           0        0.000000    0.000000    5.000000\n",
+            "",
+        )
+        parser = _parser()
+        parser.load_from_memory(output, "pbc2d.out")
+        self.assertEqual(parser.data["atoms"], ["C", "H"])
+        self.assertEqual(parser.data["lattice"], [])
+
+    def test_input_section_fit_ignores_translation_vectors(self):
+        parser = _parser()
+        parser.load_from_memory(_ECHO_OUTPUT, "pbc_echo.out")
+        self.assertEqual(len(parser._input_section_coords()), 2)
+        self.assertTrue(parser._synthetic_input_frames())
+
+    def test_link1_lattice_follows_the_last_job(self):
+        parser = _parser()
+        parser.load_from_memory(_JOB_PBC + _JOB_PLAIN, "link1.out")
+        self.assertEqual(parser.data["atoms"], ["C", "H"])
+        self.assertEqual(parser.data["lattice"], [])
+
+        parser = _parser()
+        parser.load_from_memory(_JOB_PLAIN + _JOB_PBC, "link1.out")
         self.assertEqual(
             parser.data["lattice"],
             [[5.0, 0.0, 0.0], [0.0, 5.0, 0.0], [0.0, 0.0, 5.0]],
@@ -103,6 +185,17 @@ class TestPbcFchk(unittest.TestCase):
 
 
 class TestCellPropertyJson(unittest.TestCase):
+    def test_degenerate_or_non_finite_lattice_gives_none(self):
+        self.assertIsNone(G.cell_property_json([[0.0, 0.0, 0.0]] * 3))
+        self.assertIsNone(
+            G.cell_property_json([[5.0, 0.0, 0.0], [0.0, 5.0, 0.0], [1.0, 1.0, 0.0]])
+        )
+        self.assertIsNone(
+            G.cell_property_json(
+                [[float("inf"), 0.0, 0.0], [0.0, 5.0, 0.0], [0.0, 0.0, 5.0]]
+            )
+        )
+
     def test_schema_and_rounding(self):
         record = json.loads(
             G.cell_property_json(
@@ -234,6 +327,16 @@ class TestAttachUnitCellFakeChem(_AttachCase):
 
     def test_no_property_without_a_lattice(self):
         self.parser.data["lattice"] = []
+        self.dlg.attach_cell = True
+        mol = self._drawn_mol()
+        self.assertFalse(mol.HasProp("moleditpy_cell"))
+
+    def test_no_property_for_a_degenerate_lattice(self):
+        self.parser.data["lattice"] = [
+            [0.0, 0.0, 0.0],
+            [0.0, 11.0, 0.0],
+            [0.0, 0.0, 12.0],
+        ]
         self.dlg.attach_cell = True
         mol = self._drawn_mol()
         self.assertFalse(mol.HasProp("moleditpy_cell"))

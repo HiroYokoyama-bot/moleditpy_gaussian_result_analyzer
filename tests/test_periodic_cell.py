@@ -13,7 +13,8 @@ import os
 import sys
 import tempfile
 import unittest
-from unittest.mock import MagicMock
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, os.path.dirname(__file__))
 import gui_harness  # noqa: E402
@@ -101,7 +102,71 @@ class TestPbcFchk(unittest.TestCase):
             self.assertAlmostEqual(parser.data["lattice"][axis][axis], 5.0, places=6)
 
 
-class TestAttachUnitCell(unittest.TestCase):
+class TestCellPropertyJson(unittest.TestCase):
+    def test_schema_and_rounding(self):
+        record = json.loads(
+            G.cell_property_json(
+                [[10.123456789, 0, 0], [0, 11, 0], [0, 0, 12]]
+            )
+        )
+        self.assertEqual(
+            record,
+            {
+                "lattice": [[10.12345679, 0.0, 0.0], [0.0, 11.0, 0.0], [0.0, 0.0, 12.0]],
+                "origin": [0.0, 0.0, 0.0],
+                "pbc": [True, True, True],
+            },
+        )
+
+
+class _FakeConformer:
+    def __init__(self, n):
+        self.positions = [None] * n
+
+    def SetAtomPosition(self, idx, point):
+        self.positions[idx] = point
+
+
+class _FakeMol:
+    def __init__(self):
+        self.props = {}
+
+    def SetProp(self, key, value):
+        self.props[key] = value
+
+    def HasProp(self, key):
+        return key in self.props
+
+    def GetProp(self, key):
+        return self.props[key]
+
+
+class _FakeRWMol:
+    def __init__(self):
+        self._mol = _FakeMol()
+        self.atoms = []
+
+    def AddAtom(self, atom):
+        self.atoms.append(atom)
+        return len(self.atoms) - 1
+
+    def AddConformer(self, conformer):
+        self.conformer = conformer
+
+    def GetMol(self):
+        return self._mol
+
+
+_FAKE_CHEM = SimpleNamespace(
+    RWMol=_FakeRWMol,
+    Conformer=_FakeConformer,
+    Atom=lambda number: ("atom", number),
+)
+
+
+class _AttachCase(unittest.TestCase):
+    """Dialog fixture shared by the real-Chem and fake-Chem attach tests."""
+
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
@@ -130,6 +195,63 @@ class TestAttachUnitCell(unittest.TestCase):
         self.context.draw_molecule_3d.reset_mock()
         self.dlg.load_structure_3d()
         return self.context.draw_molecule_3d.call_args.args[0]
+
+
+class TestAttachUnitCellFakeChem(_AttachCase):
+    """The attach wiring with the RDKit boundary faked.
+
+    The main CI job has no RDKit (Chem is None in gui.py and the real
+    load_structure_3d returns before drawing), so the wiring is tested
+    against a minimal fake of the exact Chem surface the loader uses.
+    """
+
+    def setUp(self):
+        super().setUp()
+        for patcher in (
+            patch.object(G, "Chem", _FAKE_CHEM),
+            patch.object(G, "Point3D", lambda x, y, z: (x, y, z)),
+            patch.object(G, "determine_bonds_without_dummies", lambda *a, **k: None),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_no_property_by_default(self):
+        mol = self._drawn_mol()
+        self.assertFalse(mol.HasProp("moleditpy_cell"))
+
+    def test_property_written_when_enabled(self):
+        self.dlg.attach_cell = True
+        mol = self._drawn_mol()
+        record = json.loads(mol.GetProp("moleditpy_cell"))
+        self.assertEqual(
+            record,
+            {
+                "lattice": [[10.0, 0.0, 0.0], [0.0, 11.0, 0.0], [0.0, 0.0, 12.0]],
+                "origin": [0.0, 0.0, 0.0],
+                "pbc": [True, True, True],
+            },
+        )
+
+    def test_no_property_without_a_lattice(self):
+        self.parser.data["lattice"] = []
+        self.dlg.attach_cell = True
+        mol = self._drawn_mol()
+        self.assertFalse(mol.HasProp("moleditpy_cell"))
+
+    def test_toggle_persists_and_applies(self):
+        self.assertFalse(self.dlg.attach_cell)
+        self.dlg._toggle_attach_cell(True)
+        self.assertTrue(self.dlg.attach_cell)
+        with open(self.dlg.settings_file, encoding="utf-8") as fh:
+            saved = json.load(fh)
+        self.assertTrue(saved["structure_settings"]["attach_cell"])
+        mol = self.context.draw_molecule_3d.call_args.args[0]
+        self.assertTrue(mol.HasProp("moleditpy_cell"))
+
+
+@unittest.skipIf(G.Chem is None, "RDKit is not available in this test environment")
+class TestAttachUnitCell(_AttachCase):
+    """The same wiring against the real RDKit, where it is installed."""
 
     def test_no_property_by_default(self):
         mol = self._drawn_mol()

@@ -196,6 +196,25 @@ class TestCellPropertyJson(unittest.TestCase):
             )
         )
 
+    def test_volume_threshold_boundary(self):
+        # Volume 0.01 * 0.01 * 0.005 = 5e-7, below the 1e-6 degenerate
+        # threshold the suite's readers use: no record.
+        self.assertIsNone(
+            G.cell_property_json(
+                [[0.01, 0.0, 0.0], [0.0, 0.01, 0.0], [0.0, 0.0, 0.005]]
+            )
+        )
+        # Volume 0.01 * 0.01 * 0.02 = 2e-6, above the threshold: a record.
+        record = json.loads(
+            G.cell_property_json(
+                [[0.01, 0.0, 0.0], [0.0, 0.01, 0.0], [0.0, 0.0, 0.02]]
+            )
+        )
+        self.assertEqual(
+            record["lattice"],
+            [[0.01, 0.0, 0.0], [0.0, 0.01, 0.0], [0.0, 0.0, 0.02]],
+        )
+
     def test_schema_and_rounding(self):
         record = json.loads(
             G.cell_property_json(
